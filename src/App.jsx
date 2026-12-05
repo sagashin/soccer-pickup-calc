@@ -26,6 +26,7 @@ import {
   BookOpen,
   X,
   Cloud,
+  Settings,
 } from 'lucide-react';
 import PlaceAutocompleteInput from './PlaceAutocompleteInput';
 import ErrorBoundary from './ErrorBoundary';
@@ -37,6 +38,8 @@ const MatchWeatherChecklist = lazy(() => import('./MatchWeatherChecklist'));
 const GoogleMapsKeyModal = lazy(() => import('./GoogleMapsKeyModal'));
 const TeamVaultView = lazy(() => import('./TeamVaultView'));
 const FamilyCloudModal = lazy(() => import('./FamilyCloudModal'));
+const KidsModeView = lazy(() => import('./KidsModeView'));
+const SettingsDrawerModal = lazy(() => import('./SettingsDrawerModal'));
 import { safeGetItem, safeSetItem } from './utils/storage';
 import { openLineShare } from './utils/urlUtils';
 import {
@@ -546,6 +549,26 @@ export default function App() {
   // 家族クラウド同期（Firestore）ステート
   const [isFamilyCloudModalOpen, setIsFamilyCloudModalOpen] = useState(false);
   const [familyId, setFamilyId] = useState(() => readSavedFamilyId());
+
+  // 👦 こどもモード（かんたん表示）＆ 設定モーダル ＆ その他操作折りたたみ
+  const [kidsMode, setKidsMode] = useState(() => safeGetItem('soccer_pickup_kids_mode_v1', '') === '1');
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [showMoreActions, setShowMoreActions] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  const handleToggleKidsMode = useCallback((nextVal) => {
+    setKidsMode((prev) => {
+      const resolved = typeof nextVal === 'boolean' ? nextVal : !prev;
+      safeSetItem('soccer_pickup_kids_mode_v1', resolved ? '1' : '0');
+      return resolved;
+    });
+  }, []);
+
+  // 当日カウントダウン用 1分タイマー
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   const showFamilyToast = useCallback((payload, durationMs = 6000) => {
     if (toastTimerRef.current) {
@@ -1245,12 +1268,16 @@ export default function App() {
     return list.slice(0, 8);
   }, [presets, recentVenues, scheduleRefreshKey, activeTab]);
 
-  // 今後の試合予定件数（ボトムナビバッジ用）＆ 直近の次の予定（トップ画面1タップ計算用）
-  const { upcomingScheduleCount, nextUpcomingEvent } = useMemo(() => {
+  // 今後の試合予定件数（ボトムナビバッジ用）＆ 直近の次の予定（トップ画面1タップ計算・こどもモード用）
+  const { upcomingScheduleCount, nextUpcomingEvent, upcomingActiveEvents } = useMemo(() => {
     const todayStr = formatLocalDate(new Date());
     const upcoming = getSavedSchedules().filter((s) => s.dateIso >= todayStr);
-    const nextActive = upcoming.find((s) => s.title !== 'OFF' && s.category !== 'OFF') || null;
-    return { upcomingScheduleCount: upcoming.length, nextUpcomingEvent: nextActive };
+    const activeList = upcoming.filter((s) => s.title !== 'OFF' && s.category !== 'OFF');
+    return {
+      upcomingScheduleCount: upcoming.length,
+      nextUpcomingEvent: activeList[0] || null,
+      upcomingActiveEvents: activeList.slice(0, 6),
+    };
   }, [scheduleRefreshKey, activeTab]);
 
   // 現在の目的地に一致するチーム登録の会場・駐車場ルール
@@ -1576,6 +1603,29 @@ export default function App() {
 
   const formattedDateLabel = formatJapaneseDateLabel(travelDate);
 
+  // 当日のライブカウントダウンバッジ（1分更新）
+  const todayCountdownBadge = useMemo(() => {
+    const now = new Date(nowTick);
+    if (travelDate !== formatLocalDate(now) || !activeDepartureInfo?.formatted) return null;
+    const [dh, dm] = activeDepartureInfo.formatted.split(':').map(Number);
+    if (Number.isNaN(dh) || Number.isNaN(dm)) return null;
+    const depDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), dh, dm, 0);
+    if (activeDepartureInfo.dayOffset < 0) {
+      depDate.setDate(depDate.getDate() + activeDepartureInfo.dayOffset);
+    }
+    const diffMin = Math.ceil((depDate.getTime() - now.getTime()) / 60000);
+    if (diffMin <= 0) {
+      return { text: '🚀 出発時間です！気をつけて行ってらっしゃい', urgent: true };
+    }
+    if (diffMin <= 30) {
+      return { text: `🔥 あと ${diffMin}分で出発！もうすぐです`, urgent: true };
+    }
+    const h = Math.floor(diffMin / 60);
+    const m = diffMin % 60;
+    const label = h > 0 ? (m > 0 ? `${h}時間${m}分` : `${h}時間`) : `${m}分`;
+    return { text: `⏰ あと ${label}で出発！`, urgent: false };
+  }, [travelDate, activeDepartureInfo, nowTick]);
+
   // 選択中の試合がある場合、キックオフ2時間30分前の時刻を算出
   const activeMatchKoMinus150 = useMemo(() => {
     if (!activeScheduleEvent?.kickoffTime) return null;
@@ -1640,6 +1690,37 @@ export default function App() {
     }
   }, [buildSingleDepartureShareText]);
 
+  if (kidsMode) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-start">
+        <div className="w-full max-w-md bg-slate-50 min-h-screen shadow-xl flex flex-col">
+          <ErrorBoundary compact>
+            <Suspense fallback={<LazyTabFallback />}>
+              <KidsModeView
+                activeEvent={activeScheduleEvent || upcomingActiveEvents[0] || null}
+                upcomingEvents={upcomingActiveEvents}
+                onSelectEvent={handleSelectScheduleForCalculation}
+                departureInfo={activeDepartureInfo}
+                arrivalTime={targetArrivalMinusBuffer.formatted}
+                meetingTime={arrivalTime}
+                travelDate={travelDate}
+                formattedDateLabel={formattedDateLabel}
+                destination={destination}
+                isTrainMode={isTrainMode}
+                onChangeTransportMode={setTransportMode}
+                estimatedMinutes={activeEstimatedMinutes}
+                nearbyStations={nearbyStations}
+                googleMapsUrl={isTrainMode ? googleMapsTransitNavUrl : googleMapsNavUrl}
+                loading={loading}
+                onExitKidsMode={() => handleToggleKidsMode(false)}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-start pb-12">
       {/* スマホ幅コンテナ */}
@@ -1655,60 +1736,46 @@ export default function App() {
               : 'bg-gradient-to-r from-emerald-700 to-emerald-600'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center shadow-inner">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center shadow-inner shrink-0">
                 <span className="text-lg" role="img" aria-label="icon">
                   {isTrainMode ? '🚃' : '⚽'}
                 </span>
               </div>
-              <div>
-                <h1 className="text-base font-extrabold tracking-tight leading-tight">
-                  サッカー送迎 出発逆算ナビ
+              <div className="min-w-0">
+                <h1 className="text-base font-extrabold tracking-tight leading-tight truncate">
+                  サッカー送迎 家を出る時間ナビ
                 </h1>
-                <p className={`text-[10px] font-medium ${isTrainMode ? 'text-indigo-200' : 'text-emerald-100'}`}>
-                  {isTrainMode ? '移動日・電車乗換案内連携' : '移動日・Googleマップ渋滞予測連携'}
+                <p className={`text-[10px] font-medium truncate ${isTrainMode ? 'text-indigo-200' : 'text-emerald-100'}`}>
+                  {isTrainMode ? '電車で行くときの出発時間を計算' : '車で行くときの出発時間を計算'}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5">
-              {/* ☁️ 家族クラウド同期ボタン */}
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsFamilyCloudModalOpen(true)}
-                className={`px-2 py-1.5 rounded-xl transition flex items-center gap-1 text-[11px] font-bold shadow-sm ${
-                  familyId
-                    ? 'bg-teal-500/40 text-teal-100 hover:bg-teal-500/50 border border-teal-300/50'
-                    : 'bg-white/15 hover:bg-white/25 text-white/90'
-                }`}
-                title={familyId ? `家族グループ「${familyId}」と連携中` : '家族クラウド同期（合言葉設定）'}
+                onClick={() => handleToggleKidsMode(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-400/95 hover:bg-amber-300 active:scale-95 text-slate-950 transition flex items-center gap-1 text-[11px] font-black shadow-sm"
+                title="こどもモード（かんたん表示）に切り替え"
               >
-                <Cloud className={`w-3.5 h-3.5 ${familyId ? 'text-teal-200' : 'text-emerald-200'}`} />
-                <span className="hidden sm:inline">{familyId ? '連携済' : '家族同期'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsGmapsModalOpen(true)}
-                className={`px-2.5 py-1.5 rounded-xl transition flex items-center gap-1 text-[11px] font-bold shadow-sm ${
-                  gmapsApiKey
-                    ? 'bg-blue-500/30 text-blue-100 hover:bg-blue-500/40 border border-blue-300/40'
-                    : 'bg-white/15 hover:bg-white/25 text-white/90'
-                }`}
-                title="Google Maps API設定"
-              >
-                <Sparkles className={`w-3.5 h-3.5 ${gmapsApiKey ? 'text-amber-300' : 'text-emerald-200'}`} />
-                <span>{gmapsApiKey ? 'Google連動' : '地図設定'}</span>
+                <span>👦 かんたん</span>
               </button>
               <button
                 type="button"
-                onClick={() => calculateRoute(origin, destination)}
-                disabled={loading}
-                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 transition flex items-center gap-1 text-xs font-bold"
-                title="再計算"
+                onClick={() => setIsSettingsModalOpen(true)}
+                aria-label="設定を開く"
+                className="relative px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white transition flex items-center gap-1 text-[11px] font-bold shadow-sm"
+                title="設定・家族同期・地図設定"
               >
-                <RotateCcw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                <span className="sr-only sm:not-sr-only">再計算</span>
+                <Settings className="w-3.5 h-3.5" />
+                <span>設定</span>
+                {(familyId || gmapsApiKey) && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-amber-300 ring-2 ring-emerald-700"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             </div>
           </div>
@@ -1966,6 +2033,19 @@ export default function App() {
                     : 'bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900'
                 }`}
               >
+                {/* ⏰ 当日ライブカウントダウンバッジ */}
+                {todayCountdownBadge && (
+                  <div
+                    className={`mb-2.5 px-3 py-1.5 rounded-xl text-xs font-black flex items-center justify-center shadow-sm ${
+                      todayCountdownBadge.urgent
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-white/15 text-amber-200 border border-white/20'
+                    }`}
+                  >
+                    {todayCountdownBadge.text}
+                  </div>
+                )}
+
                 <div
                   className={`flex items-center justify-between text-xs font-bold mb-1 ${
                     isTrainMode ? 'text-indigo-200' : 'text-emerald-200'
@@ -2082,7 +2162,7 @@ export default function App() {
                           </div>
                         </div>
                         <span className="text-[10px] px-2 py-0.5 rounded-md font-bold bg-amber-400 text-slate-950 shrink-0 whitespace-nowrap shadow-xs">
-                          {driveRange.isGoogleRealtime ? 'Google公式・最大渋滞想定' : '最大時間想定'}
+                          {driveRange.isGoogleRealtime ? 'こみ具合をみて計算' : '余裕をみて計算'}
                         </span>
                       </div>
                     )}
@@ -2102,11 +2182,11 @@ export default function App() {
                         <div className={`text-[10px] ${isTrainMode ? 'text-indigo-200' : 'text-emerald-200'}`}>
                           {isTrainMode
                             ? hasManualTransitOverride
-                              ? '電車移動（指定）'
-                              : '電車移動（目安）'
+                              ? '電車の時間（指定）'
+                              : '電車の時間（めやす）'
                             : hasManualOverride
-                            ? '車移動（指定）'
-                            : '車移動（通常〜最大）'}
+                            ? '車の時間（指定）'
+                            : '車の時間（めやす）'}
                         </div>
                         <div
                           id="drive-duration-display"
@@ -2122,14 +2202,14 @@ export default function App() {
                       </div>
                       <div className="bg-white/10 rounded-xl p-2">
                         <div className={`text-[10px] ${isTrainMode ? 'text-indigo-200' : 'text-emerald-200'}`}>
-                          {isTrainMode ? '駅徒歩・余裕' : '事前バッファ'}
+                          {isTrainMode ? '駅徒歩・余裕' : '早めにつく余裕'}
                         </div>
                         <div className="text-base font-extrabold text-white">
                           +{bufferMinutes}分
                         </div>
                       </div>
                       <div className="bg-white/10 rounded-xl p-2">
-                        <div className={`text-[10px] ${isTrainMode ? 'text-indigo-200' : 'text-emerald-200'}`}>現地到着目安</div>
+                        <div className={`text-[10px] ${isTrainMode ? 'text-indigo-200' : 'text-emerald-200'}`}>つく時間</div>
                         <div
                           className={`text-base font-extrabold ${
                             isTrainMode ? 'text-indigo-300' : 'text-emerald-300'
@@ -2210,107 +2290,99 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 連携ボタン群 (車 vs 電車 + 📤 LINE送迎予定共有) */}
+                {/* 連携ボタン群（主役2ボタン＋「その他の操作」折りたたみ） */}
                 <div className="mt-4 space-y-2">
-                  {/* 📤 この送迎予定（出発時間・現地着・マップ）を家族や相乗り仲間にLINE共有 */}
+                  {/* 主役1: 📤 この予定をLINEで送る */}
                   {activeDepartureInfo && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleSendSingleDepartureToLine}
-                        className="flex-1 bg-[#06C755] hover:bg-[#05b34c] active:scale-[0.99] text-white font-black py-2.5 px-3 rounded-2xl shadow-md flex items-center justify-center gap-1.5 transition text-xs"
-                      >
-                        <Share2 className="w-4 h-4 shrink-0" />
-                        <span>この送迎予定をLINEで送る</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCopySingleDeparture}
-                        className="bg-white/15 hover:bg-white/25 active:scale-95 text-white font-extrabold py-2.5 px-3 rounded-2xl border border-white/25 flex items-center justify-center gap-1 transition text-xs shrink-0"
-                        title="送迎予定の文章をコピー"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>{singleShareCopied ? '✓ コピー済' : 'コピー'}</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSendSingleDepartureToLine}
+                      className="w-full bg-[#06C755] hover:bg-[#05b34c] active:scale-[0.99] text-white font-black py-3 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 transition text-sm"
+                    >
+                      <Share2 className="w-4 h-4 shrink-0" />
+                      <span>この予定をLINEで送る</span>
+                    </button>
                   )}
 
-                  {isTrainMode ? (
-                    <>
-                      {/* 🟣 Yahoo!乗換案内 到着指定連携ボタン */}
-                      <a
-                        id="yahoo-transit-btn"
-                        data-testid="yahoo-transit-btn"
-                        href={yahooTransitUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full bg-white hover:bg-indigo-50 active:scale-[0.99] text-indigo-950 font-black py-2.5 px-3.5 rounded-2xl shadow-md flex items-center justify-between transition text-xs border border-indigo-200"
-                      >
-                        <div className="flex items-center gap-2 text-left">
-                          <div className="w-6 h-6 rounded-lg bg-red-100 text-red-600 flex items-center justify-center font-black text-xs shrink-0">
-                            Y!
-                          </div>
-                          <div>
-                            <div className="text-xs font-black text-slate-900">
-                              Yahoo!乗換案内で「{formattedDateLabel} {targetArrivalMinusBuffer.formatted}着」を調べる
-                            </div>
-                          </div>
-                        </div>
-                        <ExternalLink className="w-4 h-4 text-indigo-700 shrink-0 ml-1" />
-                      </a>
+                  {/* 主役2: 🟡 Googleマップでナビを開始 */}
+                  <a
+                    id="google-maps-nav-btn"
+                    data-testid="google-maps-nav-btn"
+                    href={isTrainMode ? googleMapsTransitNavUrl : googleMapsNavUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-slate-950 font-black py-3 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 transition text-sm"
+                  >
+                    <Navigation className="w-4 h-4 fill-slate-950" />
+                    <span>{isTrainMode ? 'Googleマップで乗換ナビを開始' : 'Googleマップでナビを開始'}</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </a>
 
-                      {/* 🟡 Googleマップ 今すぐ電車ナビ開始 */}
-                      <a
-                        id="google-maps-nav-btn"
-                        data-testid="google-maps-nav-btn"
-                        href={googleMapsTransitNavUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-slate-950 font-black py-3 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 transition text-sm"
-                      >
-                        <Navigation className="w-4 h-4 fill-slate-950" />
-                        <span>Googleマップで今すぐ乗換案内を開始</span>
-                        <ChevronRight className="w-4 h-4" />
-                      </a>
-                    </>
-                  ) : (
-                    <>
-                      {/* 車モード: 渋滞予測 & ナビ */}
-                      <a
-                        id="google-maps-traffic-btn"
-                        data-testid="google-maps-traffic-btn"
-                        href={googleMapsTrafficCheckUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full bg-white hover:bg-emerald-50 active:scale-[0.99] text-emerald-950 font-black py-2.5 px-3.5 rounded-2xl shadow-md flex items-center justify-between transition text-xs border border-emerald-200"
-                      >
-                        <div className="flex items-center gap-2 text-left">
-                          <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                            <Clock className="w-3.5 h-3.5" />
-                          </div>
-                          <div>
-                            <div className="text-xs font-black text-slate-900">
-                              Googleマップで「{formattedDateLabel} {targetArrivalMinusBuffer.formatted}着」の渋滞予測を見る
-                            </div>
-                          </div>
-                        </div>
-                        <ExternalLink className="w-4 h-4 text-emerald-700 shrink-0 ml-1" />
-                      </a>
+                  {/* その他の操作（折りたたみ） */}
+                  <div className="pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowMoreActions((prev) => !prev)}
+                      className="w-full py-1.5 text-xs font-bold text-white/85 hover:text-white flex items-center justify-center gap-1 transition"
+                    >
+                      <span>{showMoreActions ? 'その他の操作を閉じる ▴' : 'その他の操作 ▾'}</span>
+                    </button>
 
-                      <a
-                        id="google-maps-nav-btn"
-                        data-testid="google-maps-nav-btn"
-                        href={googleMapsNavUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-slate-950 font-black py-3 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 transition text-sm"
-                      >
-                        <Navigation className="w-4 h-4 fill-slate-950" />
-                        <span>Googleマップで今すぐナビ開始</span>
-                        <ChevronRight className="w-4 h-4" />
-                      </a>
-                    </>
-                  )}
+                    {showMoreActions && (
+                      <div className="mt-2 space-y-2">
+                        {activeDepartureInfo && (
+                          <button
+                            type="button"
+                            onClick={handleCopySingleDeparture}
+                            className="w-full bg-white/15 hover:bg-white/25 active:scale-[0.99] text-white font-extrabold py-2.5 px-3.5 rounded-2xl border border-white/25 flex items-center justify-center gap-1.5 transition text-xs"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{singleShareCopied ? '✓ 文章をコピーしました' : '文章をコピーする'}</span>
+                          </button>
+                        )}
+
+                        {isTrainMode ? (
+                          <a
+                            id="yahoo-transit-btn"
+                            data-testid="yahoo-transit-btn"
+                            href={yahooTransitUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full bg-white hover:bg-indigo-50 active:scale-[0.99] text-indigo-950 font-black py-2.5 px-3.5 rounded-2xl shadow-md flex items-center justify-between transition text-xs border border-indigo-200"
+                          >
+                            <div className="flex items-center gap-2 text-left">
+                              <div className="w-6 h-6 rounded-lg bg-red-100 text-red-600 flex items-center justify-center font-black text-xs shrink-0">
+                                Y!
+                              </div>
+                              <div className="text-xs font-black text-slate-900">
+                                Yahoo!乗換案内で「{formattedDateLabel} {targetArrivalMinusBuffer.formatted}着」を調べる
+                              </div>
+                            </div>
+                            <ExternalLink className="w-4 h-4 text-indigo-700 shrink-0 ml-1" />
+                          </a>
+                        ) : (
+                          <a
+                            id="google-maps-traffic-btn"
+                            data-testid="google-maps-traffic-btn"
+                            href={googleMapsTrafficCheckUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full bg-white hover:bg-emerald-50 active:scale-[0.99] text-emerald-950 font-black py-2.5 px-3.5 rounded-2xl shadow-md flex items-center justify-between transition text-xs border border-emerald-200"
+                          >
+                            <div className="flex items-center gap-2 text-left">
+                              <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                                <Clock className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="text-xs font-black text-slate-900">
+                                Googleマップで「{formattedDateLabel} {targetArrivalMinusBuffer.formatted}着」の渋滞予測を見る
+                              </div>
+                            </div>
+                            <ExternalLink className="w-4 h-4 text-emerald-700 shrink-0 ml-1" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </section>
 
@@ -3325,6 +3397,25 @@ export default function App() {
               </ErrorBoundary>
             </div>
           </div>
+        )}
+
+        {/* ⚙️ 設定メニューモーダル */}
+        {isSettingsModalOpen && (
+          <ErrorBoundary compact>
+            <Suspense fallback={null}>
+              <SettingsDrawerModal
+                isOpen={isSettingsModalOpen}
+                onClose={() => setIsSettingsModalOpen(false)}
+                familyId={familyId}
+                gmapsApiKey={gmapsApiKey}
+                loading={loading}
+                onOpenFamilyCloud={() => setIsFamilyCloudModalOpen(true)}
+                onOpenGmaps={() => setIsGmapsModalOpen(true)}
+                onRecalculate={() => calculateRoute(origin, destination)}
+                onToggleKidsMode={() => handleToggleKidsMode(true)}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
 
         {/* Google Maps APIキー設定モーダル */}

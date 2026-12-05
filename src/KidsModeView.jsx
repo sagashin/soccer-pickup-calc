@@ -10,16 +10,19 @@ import {
   ArrowRight,
   Clock,
   Sparkles,
+  Camera,
+  Share2,
+  Calendar,
 } from 'lucide-react';
 import { safeGetItem, safeSetItem } from './utils/storage';
 
-const KIDS_CHECKLIST_ITEMS = [
+const PLAYER_CHECKLIST_ITEMS = [
   { id: 'uniform', emoji: '👕', label: 'ユニフォーム' },
-  { id: 'spikes', emoji: '👟', label: 'スパイク / シューズ' },
+  { id: 'spikes', emoji: '👟', label: 'スパイク' },
   { id: 'shinguard', emoji: '🦵', label: 'すねあて' },
-  { id: 'bottle', emoji: '💧', label: 'すいとう' },
+  { id: 'bottle', emoji: '💧', label: '水筒' },
   { id: 'towel', emoji: '🧺', label: 'タオル' },
-  { id: 'clothes', emoji: '🎒', label: 'きがえ' },
+  { id: 'clothes', emoji: '🎒', label: '着替え' },
   { id: 'ball', emoji: '⚽', label: 'ボール' },
 ];
 
@@ -48,34 +51,33 @@ function getCountdownInfo(travelDate, departureInfo, nowMs) {
     if (diffMin <= 0) {
       return {
         tone: 'urgent',
-        text: '🚀 しゅっぱつ時間だよ！',
-        sub: 'わすれものはないかな？きをつけていってらっしゃい！',
+        text: '🚀 出発時間です！',
+        sub: '忘れ物がないか最終チェックして出発しよう',
       };
     }
     if (diffMin <= 20) {
       return {
         tone: 'soon',
-        text: `🔥 あと ${diffMin}分で しゅっぱつ！もうすぐ！`,
-        sub: 'くつをはいて じゅんびしよう！',
+        text: `🔥 あと ${diffMin}分で出発！もうすぐ`,
+        sub: 'シューズと荷物を準備して出よう',
       };
     }
     if (diffMin < 60) {
       return {
         tone: 'today',
-        text: `⏰ あと ${diffMin}分で しゅっぱつ！`,
-        sub: 'もちものを チェックしておこう',
+        text: `⏰ あと ${diffMin}分で出発`,
+        sub: '下の持ち物チェックを済ませておこう',
       };
     }
     const hours = Math.floor(diffMin / 60);
     const mins = diffMin % 60;
     return {
       tone: 'today',
-      text: `⏰ あと ${hours}時間${mins > 0 ? `${mins}分` : ''}で しゅっぱつ！`,
-      sub: 'じかんに よゆうをもって じゅんびしよう',
+      text: `⏰ あと ${hours}時間${mins > 0 ? `${mins}分` : ''}で出発`,
+      sub: '余裕をもって準備しよう',
     };
   }
 
-  // 明日以降のカウントダウン
   const [ty, tm, td] = travelDate.split('-').map(Number);
   const targetDay = new Date(ty, tm - 1, td);
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -84,15 +86,15 @@ function getCountdownInfo(travelDate, departureInfo, nowMs) {
   if (diffDays === 1) {
     return {
       tone: 'future',
-      text: '📅 あしたの よてい',
-      sub: 'きょうのうちに もちものを じゅんびしよう！',
+      text: '📅 明日の予定',
+      sub: '前日のうちに持ち物をそろえておこう',
     };
   }
   if (diffDays > 1) {
     return {
       tone: 'future',
       text: `📅 あと ${diffDays}日`,
-      sub: 'たのしみだね！',
+      sub: '試合・練習に向けて準備しよう',
     };
   }
   return null;
@@ -115,10 +117,11 @@ export default function KidsModeView({
   googleMapsUrl,
   loading,
   onExitKidsMode,
+  onOpenImageImporter,
+  onShareLine,
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // 1分ごとにカウントダウンを更新
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 60000);
     return () => clearInterval(timer);
@@ -135,7 +138,6 @@ export default function KidsModeView({
     }
   });
 
-  // 予定や日付が変わったら該当キーのチェック状態を読み直す
   useEffect(() => {
     try {
       const raw = safeGetItem(storageKey, null);
@@ -160,8 +162,8 @@ export default function KidsModeView({
     safeSetItem(storageKey, JSON.stringify([]));
   };
 
-  const checkedCount = KIDS_CHECKLIST_ITEMS.filter((item) => checkedIds.has(item.id)).length;
-  const allChecked = checkedCount === KIDS_CHECKLIST_ITEMS.length;
+  const checkedCount = PLAYER_CHECKLIST_ITEMS.filter((item) => checkedIds.has(item.id)).length;
+  const allChecked = checkedCount === PLAYER_CHECKLIST_ITEMS.length;
 
   const countdown = useMemo(
     () => getCountdownInfo(travelDate || getLocalTodayIso(), departureInfo, nowMs),
@@ -170,112 +172,83 @@ export default function KidsModeView({
 
   const displayMeetingTime = meetingTime || activeEvent?.meetingTime || arrivalTime || '--:--';
   const displayArrivalTime = arrivalTime || displayMeetingTime;
-  const displayVenue = destination || activeEvent?.venue || 'ばしょ未設定';
+  const displayVenue = destination || activeEvent?.venue || '会場未設定';
   const nearestStation = Array.isArray(nearbyStations) && nearbyStations.length > 0 ? nearbyStations[0] : null;
 
   return (
     <div className="space-y-4 pb-8">
-      {/* 1. トップバー */}
-      <div className="bg-white rounded-3xl p-3.5 shadow-sm border-2 border-emerald-200 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="w-9 h-9 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-lg shrink-0">
-            👦
+      {/* トップバー */}
+      <div className="bg-slate-900 text-white rounded-3xl p-3.5 shadow-md border border-slate-800 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-9 h-9 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center text-lg shrink-0">
+            ⚽
           </span>
           <div className="min-w-0">
-            <div className="text-sm font-black text-emerald-950 truncate">
-              こどもモード
+            <div className="text-sm font-black tracking-tight truncate">
+              選手モード
             </div>
-            <div className="text-[11px] font-bold text-emerald-700">
-              かんたん表示
+            <div className="text-[11px] font-bold text-slate-400">
+              3ステップかんたん表示
             </div>
           </div>
         </div>
         <button
           type="button"
           onClick={onExitKidsMode}
-          className="px-3.5 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-800 text-xs font-black border border-slate-200 shrink-0 transition"
+          className="px-3.5 py-2 rounded-2xl bg-white/10 hover:bg-white/20 active:scale-95 text-white text-xs font-black border border-white/15 shrink-0 transition"
         >
-          おとなモードへもどる
+          通常モードへ戻る
         </button>
       </div>
 
-      {/* 2. 当日のライブカウントダウン */}
-      {countdown && (
-        <div
-          role="status"
-          className={`rounded-3xl p-4 shadow-md border-2 text-center space-y-1 ${
-            countdown.tone === 'urgent'
-              ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white border-rose-300'
-              : countdown.tone === 'soon'
-              ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white border-amber-300'
-              : countdown.tone === 'today'
-              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-emerald-300'
-              : 'bg-sky-50 text-sky-950 border-sky-200'
-          }`}
-        >
-          <div className="text-xl font-black tracking-tight">{countdown.text}</div>
-          <div
-            className={`text-xs font-bold ${
-              countdown.tone === 'future' ? 'text-sky-700' : 'text-white/90'
-            }`}
-          >
-            {countdown.sub}
-          </div>
+      {/* STEP 1: 予定表の画像をアップ */}
+      <section className="bg-white rounded-3xl p-4 shadow-sm border border-slate-200/90 space-y-2.5">
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-black tracking-wider uppercase px-2 py-0.5 rounded-md bg-emerald-600 text-white">
+            STEP 1
+          </span>
+          <h2 className="text-sm font-black text-slate-900">予定表の画像をアップ</h2>
         </div>
-      )}
+        <button
+          type="button"
+          onClick={() => onOpenImageImporter?.()}
+          className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.99] text-white font-black text-sm shadow-md flex items-center justify-center gap-2 transition"
+        >
+          <Camera className="w-5 h-5" />
+          <span>📷 予定表の画像をアップ</span>
+        </button>
+      </section>
 
-      {/* 3. 「⚽ つぎの よてい」カード */}
-      <section className="bg-white rounded-3xl p-4 shadow-sm border-2 border-slate-200/90 space-y-3">
+      {/* STEP 2: 予定を選ぶ */}
+      <section className="bg-white rounded-3xl p-4 shadow-sm border border-slate-200/90 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-black text-slate-900 flex items-center gap-1.5">
-            <span>⚽</span>
-            <span>つぎの よてい</span>
-          </h2>
-          {formattedDateLabel && (
-            <span className="text-xs font-black bg-emerald-100 text-emerald-900 px-2.5 py-1 rounded-xl">
-              {formattedDateLabel}
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-black tracking-wider uppercase px-2 py-0.5 rounded-md bg-slate-900 text-white">
+              STEP 2
+            </span>
+            <h2 className="text-sm font-black text-slate-900">📅 予定を選ぶ</h2>
+          </div>
+          {upcomingEvents.length > 0 && (
+            <span className="text-[11px] font-extrabold text-slate-500">
+              {upcomingEvents.length}件
             </span>
           )}
         </div>
 
-        {activeEvent ? (
-          <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5 space-y-1.5">
-            <div className="text-base font-black text-slate-900 leading-snug">
-              {activeEvent.title}
+        {upcomingEvents.length === 0 ? (
+          <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-5 text-center space-y-1.5">
+            <Calendar className="w-6 h-6 text-slate-400 mx-auto" />
+            <div className="text-xs font-black text-slate-700">
+              登録されている予定がありません
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-800">
-              <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span className="truncate">{displayVenue}</span>
-            </div>
-            <div className="flex items-center gap-3 text-xs font-extrabold text-slate-700 pt-0.5 flex-wrap">
-              <span className="flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-emerald-600" />
-                しゅうごう: <strong className="text-slate-950">{displayMeetingTime}</strong>
-              </span>
-              {activeEvent.kickoffTime && (
-                <span>
-                  はじまり: <strong className="text-slate-950">{activeEvent.kickoffTime}</strong>
-                </span>
-              )}
+            <div className="text-[11px] font-bold text-slate-500">
+              上のボタンから予定表の画像を取り込もう
             </div>
           </div>
         ) : (
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-1">
-            <div className="text-sm font-black text-slate-800">{displayVenue}</div>
-            <div className="text-xs font-bold text-slate-500">
-              しゅうごう時間: {displayMeetingTime}
-            </div>
-          </div>
-        )}
-
-        {/* 複数予定がある場合の切替チップ */}
-        {upcomingEvents.length > 1 && (
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-extrabold text-slate-500">
-              ほかの よていを えらぶ（タップして切替）
-            </div>
+          <div className="space-y-2">
             <div
-              className="flex items-center gap-2 overflow-x-auto pb-1"
+              className="flex items-stretch gap-2 overflow-x-auto pb-1"
               style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}
             >
               {upcomingEvents.map((ev) => {
@@ -285,59 +258,131 @@ export default function KidsModeView({
                     key={ev.id}
                     type="button"
                     onClick={() => onSelectEvent?.(ev)}
-                    className={`px-3.5 py-2.5 rounded-2xl text-left border-2 transition shrink-0 active:scale-95 ${
+                    className={`min-w-[165px] max-w-[210px] p-3 rounded-2xl text-left border-2 transition shrink-0 active:scale-95 flex flex-col justify-between gap-1 ${
                       isSelected
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                        : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-md'
+                        : 'bg-slate-50 text-slate-900 border-slate-200 hover:border-emerald-300 hover:bg-white'
                     }`}
                   >
-                    <div className={`text-[10px] font-black ${isSelected ? 'text-emerald-100' : 'text-slate-500'}`}>
-                      {ev.dateLabel || ev.dateIso}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-[10px] font-black ${isSelected ? 'text-emerald-100' : 'text-emerald-700'}`}>
+                        {ev.dateLabel || ev.dateIso}
+                      </span>
+                      {ev.meetingTime && (
+                        <span
+                          className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
+                            isSelected ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
+                          }`}
+                        >
+                          {ev.meetingTime}集合
+                        </span>
+                      )}
                     </div>
-                    <div className="text-xs font-black whitespace-nowrap max-w-[160px] truncate">
-                      {ev.title}
-                    </div>
+                    <div className="text-xs font-black truncate">{ev.title}</div>
+                    {ev.venue && (
+                      <div className={`text-[10px] font-bold truncate flex items-center gap-1 ${isSelected ? 'text-emerald-100' : 'text-slate-500'}`}>
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{ev.venue}</span>
+                      </div>
+                    )}
                   </button>
                 );
               })}
             </div>
+
+            {activeEvent && (
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0 flex-1">
+                  <div className="font-black text-slate-900 truncate">{activeEvent.title}</div>
+                  <div className="text-[11px] font-bold text-slate-500 truncate">
+                    {formattedDateLabel} / {displayVenue}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-[10px] font-bold text-slate-500 flex items-center justify-end gap-1">
+                    <Clock className="w-3 h-3 text-emerald-600" />
+                    <span>集合 {displayMeetingTime}</span>
+                  </div>
+                  {activeEvent.kickoffTime && (
+                    <div className="text-[10px] font-bold text-slate-400">
+                      KO {activeEvent.kickoffTime}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
 
-      {/* 4. 「🏠 家を出る時間」ビッグカード */}
+      {/* STEP 3: 出発時間を確認 */}
       <section
         className={`rounded-3xl p-5 shadow-lg text-white space-y-4 transition-colors ${
           isTrainMode
-            ? 'bg-gradient-to-br from-indigo-900 via-indigo-800 to-slate-900'
-            : 'bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-800'
+            ? 'bg-gradient-to-br from-slate-900 via-indigo-950 to-indigo-900'
+            : 'bg-gradient-to-br from-slate-900 via-emerald-950 to-emerald-900'
         }`}
       >
-        {/* 大きな2択ボタン */}
-        <div className="grid grid-cols-2 gap-2 bg-black/20 p-1.5 rounded-2xl">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-black tracking-wider uppercase px-2 py-0.5 rounded-md bg-amber-400 text-slate-950">
+              STEP 3
+            </span>
+            <h2 className="text-sm font-black text-white">🏠 出発時間を確認</h2>
+          </div>
+          {formattedDateLabel && (
+            <span className="text-[11px] font-extrabold text-white/80 bg-white/10 px-2.5 py-0.5 rounded-lg">
+              {formattedDateLabel}
+            </span>
+          )}
+        </div>
+
+        {/* 当日カウントダウン */}
+        {countdown && (
+          <div
+            role="status"
+            className={`rounded-2xl p-3 text-center border ${
+              countdown.tone === 'urgent'
+                ? 'bg-rose-600/90 border-rose-300/60 text-white'
+                : countdown.tone === 'soon'
+                ? 'bg-amber-500/90 border-amber-200/60 text-slate-950'
+                : countdown.tone === 'today'
+                ? 'bg-emerald-500/25 border-emerald-300/40 text-emerald-100'
+                : 'bg-white/10 border-white/15 text-slate-100'
+            }`}
+          >
+            <div className="text-base font-black tracking-tight">{countdown.text}</div>
+            <div className={`text-[11px] font-bold mt-0.5 ${countdown.tone === 'soon' ? 'text-slate-900/80' : 'text-white/80'}`}>
+              {countdown.sub}
+            </div>
+          </div>
+        )}
+
+        {/* 大きな「🚗 車」「🚃 電車」2択 */}
+        <div className="grid grid-cols-2 gap-2 bg-black/30 p-1.5 rounded-2xl">
           <button
             type="button"
             onClick={() => onChangeTransportMode?.('car')}
-            className={`py-3 px-3 rounded-xl font-black text-sm flex items-center justify-center gap-1.5 transition active:scale-95 ${
+            className={`py-2.5 px-3 rounded-xl font-black text-sm flex items-center justify-center gap-1.5 transition active:scale-95 ${
               !isTrainMode
-                ? 'bg-white text-emerald-900 shadow-md'
-                : 'text-white/80 hover:bg-white/10'
+                ? 'bg-emerald-500 text-white shadow-md'
+                : 'text-white/75 hover:bg-white/10'
             }`}
           >
             <Car className="w-4 h-4" />
-            <span>🚗 車で行く</span>
+            <span>🚗 車</span>
           </button>
           <button
             type="button"
             onClick={() => onChangeTransportMode?.('train')}
-            className={`py-3 px-3 rounded-xl font-black text-sm flex items-center justify-center gap-1.5 transition active:scale-95 ${
+            className={`py-2.5 px-3 rounded-xl font-black text-sm flex items-center justify-center gap-1.5 transition active:scale-95 ${
               isTrainMode
-                ? 'bg-white text-indigo-900 shadow-md'
-                : 'text-white/80 hover:bg-white/10'
+                ? 'bg-indigo-500 text-white shadow-md'
+                : 'text-white/75 hover:bg-white/10'
             }`}
           >
             <Train className="w-4 h-4" />
-            <span>🚃 電車で行く</span>
+            <span>🚃 電車</span>
           </button>
         </div>
 
@@ -345,41 +390,41 @@ export default function KidsModeView({
         {loading ? (
           <div className="py-6 flex flex-col items-center justify-center gap-2">
             <div className="w-8 h-8 border-4 border-white/80 border-t-transparent rounded-full animate-spin" />
-            <div className="text-sm font-black text-white/90">じかんを けいさん中...</div>
+            <div className="text-xs font-black text-white/90">ルートを計算中...</div>
           </div>
         ) : (
           <div className="text-center space-y-1">
-            <div className="text-xs font-extrabold text-white/85">
-              🏠 家を出る時間{estimatedMinutes ? `（いどう 約${estimatedMinutes}分）` : ''}
+            <div className="text-xs font-extrabold text-white/80">
+              🏠 家を出る時間{estimatedMinutes ? `（移動 約${estimatedMinutes}分）` : ''}
             </div>
             <div className="text-6xl font-black tracking-tight text-amber-300 drop-shadow-sm tabular-nums">
               {departureInfo?.formatted || '--:--'}
             </div>
             {departureInfo?.dayOffset < 0 && (
-              <div className="text-xs font-black text-amber-200">※まえの日の よるに出発</div>
+              <div className="text-xs font-black text-amber-200">※前日の出発時刻です</div>
             )}
           </div>
         )}
 
         {/* タイムライン表示 */}
-        <div className="bg-black/25 rounded-2xl p-3 flex items-center justify-between gap-1 text-center">
+        <div className="bg-black/30 rounded-2xl p-3 flex items-center justify-between gap-1 text-center border border-white/10">
           <div className="flex-1 min-w-0">
-            <div className="text-[10px] font-bold text-white/75">🏠 家を出る</div>
+            <div className="text-[10px] font-bold text-white/70">🏠 家を出る</div>
             <div className="text-sm font-black text-amber-300 tabular-nums">
               {departureInfo?.formatted || '--:--'}
             </div>
           </div>
-          <ArrowRight className="w-4 h-4 text-white/60 shrink-0" />
+          <ArrowRight className="w-4 h-4 text-white/50 shrink-0" />
           <div className="flex-1 min-w-0">
-            <div className="text-[10px] font-bold text-white/75">🏟️ つく</div>
+            <div className="text-[10px] font-bold text-white/70">🏟️ 到着目安</div>
             <div className="text-sm font-black text-white tabular-nums">
               {displayArrivalTime}
             </div>
           </div>
-          <ArrowRight className="w-4 h-4 text-white/60 shrink-0" />
+          <ArrowRight className="w-4 h-4 text-white/50 shrink-0" />
           <div className="flex-1 min-w-0">
-            <div className="text-[10px] font-bold text-white/75">⚽ しゅうごう</div>
-            <div className="text-sm font-black text-emerald-200 tabular-nums">
+            <div className="text-[10px] font-bold text-white/70">⚽ 集合</div>
+            <div className="text-sm font-black text-emerald-300 tabular-nums">
               {displayMeetingTime}
             </div>
           </div>
@@ -387,62 +432,68 @@ export default function KidsModeView({
 
         {/* 電車モード時の最寄り駅 */}
         {isTrainMode && nearestStation && (
-          <div className="bg-indigo-950/60 border border-indigo-400/40 rounded-2xl px-3.5 py-2.5 text-center text-xs font-black text-indigo-100">
-            🚉 {nearestStation.name}（あるいて約{nearestStation.walkMinutes}分）
+          <div className="bg-indigo-950/70 border border-indigo-400/40 rounded-2xl px-3.5 py-2.5 text-center text-xs font-black text-indigo-100">
+            🚉 {nearestStation.name}（徒歩約{nearestStation.walkMinutes}分）
           </div>
         )}
 
-        {/* 主役ボタン1つだけ */}
-        {googleMapsUrl && (
-          <a
-            href={googleMapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 font-black py-4 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 transition text-base"
-          >
-            <Navigation className="w-5 h-5 fill-slate-950" />
-            <span>🗺️ 地図（ナビ）をひらく</span>
-          </a>
-        )}
+        {/* 主役ボタン2つ */}
+        <div className="space-y-2 pt-1">
+          {googleMapsUrl && (
+            <a
+              href={googleMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 font-black py-3.5 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 transition text-sm"
+            >
+              <Navigation className="w-4 h-4 fill-slate-950" />
+              <span>🗺️ Googleマップでナビ</span>
+            </a>
+          )}
+          {onShareLine && (
+            <button
+              type="button"
+              onClick={onShareLine}
+              className="w-full bg-[#06C755] hover:bg-[#05b34c] active:scale-[0.98] text-white font-black py-3.5 px-4 rounded-2xl shadow-md flex items-center justify-center gap-2 transition text-sm"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>💬 LINEで家族に送る</span>
+            </button>
+          )}
+        </div>
       </section>
 
-      {/* 5. 「🎒 もちものチェック」 */}
-      <section className="bg-white rounded-3xl p-4 shadow-sm border-2 border-slate-200/90 space-y-3">
+      {/* 🎒 持ち物チェック */}
+      <section className="bg-white rounded-3xl p-4 shadow-sm border border-slate-200/90 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-black text-slate-900 flex items-center gap-1.5">
+          <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
             <span>🎒</span>
-            <span>もちものチェック</span>
+            <span>持ち物チェック（{checkedCount}/{PLAYER_CHECKLIST_ITEMS.length}）</span>
           </h2>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-xl">
-              {checkedCount} / {KIDS_CHECKLIST_ITEMS.length}
-            </span>
-            {checkedCount > 0 && (
-              <button
-                type="button"
-                onClick={handleResetChecklist}
-                className="text-xs font-extrabold text-slate-500 hover:text-rose-600 bg-slate-100 hover:bg-rose-50 px-2.5 py-1 rounded-xl flex items-center gap-1 transition"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>リセット</span>
-              </button>
-            )}
-          </div>
+          {checkedCount > 0 && (
+            <button
+              type="button"
+              onClick={handleResetChecklist}
+              className="text-xs font-extrabold text-slate-500 hover:text-rose-600 bg-slate-100 hover:bg-rose-50 px-2.5 py-1 rounded-xl flex items-center gap-1 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>リセット</span>
+            </button>
+          )}
         </div>
 
-        {/* 全部チェック完了のお祝いバナー */}
         {allChecked && (
           <div
             role="status"
-            className="bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-300 text-slate-950 rounded-2xl p-3.5 text-center font-black text-sm shadow-sm flex items-center justify-center gap-1.5"
+            className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-2xl p-3 text-center font-black text-sm shadow-sm flex items-center justify-center gap-1.5"
           >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>🎉 じゅんび かんりょう！がんばってね！⚽✨</span>
+            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>準備完了！⚽</span>
           </div>
         )}
 
-        <div className="space-y-2">
-          {KIDS_CHECKLIST_ITEMS.map((item) => {
+        <div className="grid grid-cols-1 gap-2">
+          {PLAYER_CHECKLIST_ITEMS.map((item) => {
             const isChecked = checkedIds.has(item.id);
             return (
               <button
@@ -450,22 +501,22 @@ export default function KidsModeView({
                 type="button"
                 onClick={() => toggleChecklistItem(item.id)}
                 aria-pressed={isChecked}
-                className={`w-full p-3.5 rounded-2xl border-2 flex items-center gap-3 text-left transition active:scale-[0.99] ${
+                className={`w-full p-3 rounded-2xl border-2 flex items-center gap-3 text-left transition active:scale-[0.99] ${
                   isChecked
                     ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
                     : 'bg-slate-50 border-slate-200 text-slate-900 hover:bg-white'
                 }`}
               >
                 {isChecked ? (
-                  <CheckSquare className="w-6 h-6 text-emerald-600 shrink-0" />
+                  <CheckSquare className="w-5 h-5 text-emerald-600 shrink-0" />
                 ) : (
-                  <Square className="w-6 h-6 text-slate-400 shrink-0" />
+                  <Square className="w-5 h-5 text-slate-400 shrink-0" />
                 )}
-                <span className="text-xl leading-none shrink-0" aria-hidden="true">
+                <span className="text-lg leading-none shrink-0" aria-hidden="true">
                   {item.emoji}
                 </span>
                 <span
-                  className={`text-base font-black flex-1 ${
+                  className={`text-sm font-black flex-1 ${
                     isChecked ? 'line-through text-emerald-700/70' : 'text-slate-900'
                   }`}
                 >

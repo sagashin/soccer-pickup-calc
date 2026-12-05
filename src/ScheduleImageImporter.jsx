@@ -82,7 +82,8 @@ export default function ScheduleImageImporter({
 
   const [saveSuccessMessage, setSaveSuccessMessage] = useState('');
   const [apiKey, setApiKey] = useState(() => getSavedGeminiApiKey());
-  const [showKeyInput, setShowKeyInput] = useState(false);
+  const [showKeyInput, setShowKeyInput] = useState(() => !getSavedGeminiApiKey());
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
   const [tempApiKey, setTempApiKey] = useState('');
 
   const [analyzing, setAnalyzing] = useState(false);
@@ -92,6 +93,7 @@ export default function ScheduleImageImporter({
   const [errorMessage, setErrorMessage] = useState('');
 
   const [parsedEvents, setParsedEvents] = useState([]);
+  const [registeredEvents, setRegisteredEvents] = useState([]);
   const [checkedEventIds, setCheckedEventIds] = useState(() => new Set());
   const [selectedEventId, setSelectedEventId] = useState(null);
   const [categoryLeads, setCategoryLeads] = useState(() => loadSavedCategoryLeads());
@@ -146,6 +148,7 @@ export default function ScheduleImageImporter({
       setAnalyzing(true);
       setErrorMessage('');
       setSaveSuccessMessage('');
+      setRegisteredEvents([]);
 
       const resizeOptions =
         parseMode === 'fast'
@@ -208,6 +211,7 @@ export default function ScheduleImageImporter({
   const handleLoadSample = () => {
     setErrorMessage('');
     setSaveSuccessMessage('');
+    setRegisteredEvents([]);
     setParsedEvents(SAMPLE_SCHEDULE_EVENTS);
     setCheckedEventIds(
       new Set(
@@ -249,47 +253,62 @@ export default function ScheduleImageImporter({
     ? calculateMeetingTime(selectedEvent.time, effectiveMeetingLead)
     : '09:00';
 
-  // チェック済みの予定だけをスケジュール帳（カレンダー）に蓄積・保存
+  // チェック済みの予定だけをスケジュール帳（カレンダー）に蓄積・保存し、STEP 3 へ移行
   const handleSaveCheckedToSchedule = () => {
     const targets = parsedEvents
       .filter((ev) => checkedEventIds.has(ev.id))
-      .map((ev) => ({
-        ...ev,
-        meetingLeadMinutes: getLeadMinutesForEvent(ev),
-      }));
+      .map((ev) => {
+        const lead = getLeadMinutesForEvent(ev);
+        return {
+          ...ev,
+          meetingLeadMinutes: lead,
+          meetingTime: ev.time ? calculateMeetingTime(ev.time, lead) : '09:00',
+        };
+      });
     if (targets.length === 0) return;
     const result = mergeImportedEvents(targets, effectiveMeetingLead);
-    setSaveSuccessMessage(`🎉 ${targets.length}件をカレンダーへ登録しました！（新規${result.addedCount}件・更新${result.updatedCount}件）`);
+    setRegisteredEvents(targets);
+    setSaveSuccessMessage(`🎉 ${targets.length}件を登録しました！出発時間を調べる予定をタップしよう`);
     if (onSaveToSchedules) {
       onSaveToSchedules(result.schedules);
     }
-    setTimeout(() => {
-      setSaveSuccessMessage('');
-    }, 4500);
   };
 
-  // 選択した予定をメインアプリに反映（同時にカレンダーにも保存してLINE共有漏れを防止）
-  const handleApply = () => {
-    if (!selectedEvent) return;
+  // 指定した予定をメインアプリに反映して出発計算へ
+  const handleApplyEvent = (ev) => {
+    if (!ev) return;
+    const lead = ev.meetingLeadMinutes ?? getLeadMinutesForEvent(ev);
+    const meeting = ev.meetingTime || (ev.time ? calculateMeetingTime(ev.time, lead) : '09:00');
 
     const merged = mergeImportedEvents(
-      [{ ...selectedEvent, meetingLeadMinutes: effectiveMeetingLead }],
-      effectiveMeetingLead
+      [{ ...ev, meetingLeadMinutes: lead }],
+      lead
     );
     if (onSaveToSchedules) {
       onSaveToSchedules(merged.schedules);
     }
 
     onApplySchedule({
-      destination: selectedEvent.venue || selectedEvent.title,
-      travelDate: selectedEvent.dateIso || getLocalDateIso(),
-      arrivalTime: calculatedMeetingTime,
-      eventName: selectedEvent.title,
+      destination: ev.venue || ev.title,
+      travelDate: ev.dateIso || getLocalDateIso(),
+      arrivalTime: meeting,
+      eventName: ev.title,
     });
 
-    // 成功フィードバック
     if (controlledIsOpen === undefined) setLocalIsOpen(false);
   };
+
+  // 選択した予定をメインアプリに反映（同時にカレンダーにも保存してLINE共有漏れを防止）
+  const handleApply = () => {
+    if (!selectedEvent) return;
+    handleApplyEvent({
+      ...selectedEvent,
+      meetingLeadMinutes: effectiveMeetingLead,
+      meetingTime: calculatedMeetingTime,
+    });
+  };
+
+  const wizardStep = registeredEvents.length > 0 ? 3 : parsedEvents.length > 0 ? 2 : 1;
 
   return (
     <section
@@ -342,98 +361,148 @@ export default function ScheduleImageImporter({
       {/* 開閉コンテンツ */}
       {(isOpen || hideHeader) && (
         <div className={hideHeader ? 'space-y-3' : 'pt-2 space-y-3 border-t border-emerald-200/60'}>
-          {/* APIキー設定リンク・状態 */}
+          {/* 3ステップウィザードインジケーター */}
+          <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-2xl text-[10px] font-black text-center">
+            {[
+              { step: 1, label: '① 画像を選ぶ' },
+              { step: 2, label: '② 予定をチェック' },
+              { step: 3, label: '③ 出発時間を調べる' },
+            ].map((item) => {
+              const isCurrent = wizardStep === item.step;
+              const isDone = wizardStep > item.step;
+              return (
+                <div
+                  key={item.step}
+                  className={`py-1.5 px-1 rounded-xl transition truncate ${
+                    isCurrent
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : isDone
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {item.label}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* APIキー設定済み時は「⚙️ 詳細設定 ▾」に折りたたみ、未設定時は入力欄を表示 */}
           <div className="flex items-center justify-between text-[11px] px-1">
             <button
               type="button"
-              onClick={() => {
-                setTempApiKey(apiKey);
-                setShowKeyInput(!showKeyInput);
-              }}
-              className="flex items-center gap-1 text-slate-600 hover:text-emerald-700 font-bold"
+              onClick={() => setShowAdvancedSettings((prev) => !prev)}
+              className="text-slate-500 hover:text-slate-800 font-extrabold flex items-center gap-1"
             >
-              <Key className="w-3.5 h-3.5 text-emerald-600" />
-              <span>
-                {apiKey ? 'Gemini APIキー: 設定済み (変更)' : 'Gemini APIキー設定（無料）'}
+              <span>⚙️ 詳細設定 {showAdvancedSettings ? '▴' : '▾'}</span>
+              {!apiKey && (
+                <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-md">
+                  APIキー未設定
+                </span>
+              )}
+            </button>
+            {apiKey && (
+              <span className="text-[10px] font-bold text-emerald-700">
+                {parseMode === 'fast' ? '⚡ 高速モード' : '🎯 高精度モード'}
               </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="text-emerald-700 hover:text-emerald-800 font-extrabold flex items-center gap-1 bg-white border border-emerald-300 px-2.5 py-1 rounded-xl shadow-sm transition active:scale-95"
-            >
-              <Play className="w-3 h-3 fill-emerald-600" />
-              <span>サンプル日程表で試す</span>
-            </button>
+            )}
           </div>
 
-          {/* APIキー入力フォーム */}
-          {showKeyInput && (
-            <form
-              onSubmit={handleSaveApiKey}
-              className="bg-white rounded-2xl p-3 border border-emerald-300 shadow-sm space-y-2 text-xs"
-            >
-              <div className="flex items-center justify-between font-extrabold text-slate-800">
-                <span>Google Gemini APIキー設定</span>
-                <a
-                  href="https://aistudio.google.com/app/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[11px] text-sky-600 hover:underline flex items-center gap-0.5"
-                >
-                  <span>無料でキーを取得</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                Googleアカウントがあれば1分で無料取得できます。端末のローカル保存のみで安全に保持されます。
-              </p>
-              <div className="flex gap-1.5">
-                <input
-                  type="password"
-                  placeholder="AIzaSy..."
-                  value={tempApiKey}
-                  onChange={(e) => setTempApiKey(e.target.value)}
-                  className="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
+          {(showAdvancedSettings || !apiKey) && (
+            <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between text-[11px]">
                 <button
-                  type="submit"
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3 py-1.5 rounded-xl shadow-sm"
+                  type="button"
+                  onClick={() => {
+                    setTempApiKey(apiKey);
+                    setShowKeyInput(!showKeyInput);
+                  }}
+                  className="flex items-center gap-1 text-slate-600 hover:text-emerald-700 font-bold"
                 >
-                  保存
+                  <Key className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>
+                    {apiKey ? 'Gemini APIキー: 設定済み (変更)' : 'Gemini APIキー設定（無料）'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleLoadSample}
+                  className="text-emerald-700 hover:text-emerald-800 font-extrabold flex items-center gap-1 bg-white border border-emerald-300 px-2.5 py-1 rounded-xl shadow-sm transition active:scale-95"
+                >
+                  <Play className="w-3 h-3 fill-emerald-600" />
+                  <span>サンプルで試す</span>
                 </button>
               </div>
-            </form>
-          )}
 
-          {/* 速度・精度モード切替 */}
-          <div className="bg-slate-100 p-1 rounded-2xl grid grid-cols-2 gap-1 text-[11px] font-extrabold">
-            <button
-              type="button"
-              disabled={analyzing}
-              onClick={() => setParseMode('fast')}
-              className={`py-1.5 px-2 rounded-xl flex items-center justify-center transition disabled:opacity-60 ${
-                parseMode === 'fast'
-                  ? 'bg-white text-emerald-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-800'
-              }`}
-            >
-              ⚡ 高速（推奨）
-            </button>
-            <button
-              type="button"
-              disabled={analyzing}
-              onClick={() => setParseMode('accurate')}
-              className={`py-1.5 px-2 rounded-xl flex items-center justify-center transition disabled:opacity-60 ${
-                parseMode === 'accurate'
-                  ? 'bg-white text-sky-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-800'
-              }`}
-            >
-              🎯 高精度（細かい表向け）
-            </button>
-          </div>
+              {/* APIキー入力フォーム */}
+              {(showKeyInput || !apiKey) && (
+                <form
+                  onSubmit={handleSaveApiKey}
+                  className="bg-white rounded-2xl p-3 border border-emerald-300 shadow-sm space-y-2 text-xs"
+                >
+                  <div className="flex items-center justify-between font-extrabold text-slate-800">
+                    <span>Google Gemini APIキー設定</span>
+                    <a
+                      href="https://aistudio.google.com/app/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] text-sky-600 hover:underline flex items-center gap-0.5"
+                    >
+                      <span>無料でキーを取得</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Googleアカウントがあれば1分で無料取得できます。端末のローカル保存のみで安全に保持されます。
+                  </p>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="password"
+                      placeholder="AIzaSy..."
+                      value={tempApiKey}
+                      onChange={(e) => setTempApiKey(e.target.value)}
+                      className="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <button
+                      type="submit"
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3 py-1.5 rounded-xl shadow-sm"
+                    >
+                      保存
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* 速度・精度モード切替 */}
+              <div className="bg-slate-200/70 p-1 rounded-2xl grid grid-cols-2 gap-1 text-[11px] font-extrabold">
+                <button
+                  type="button"
+                  disabled={analyzing}
+                  onClick={() => setParseMode('fast')}
+                  className={`py-1.5 px-2 rounded-xl flex items-center justify-center transition disabled:opacity-60 ${
+                    parseMode === 'fast'
+                      ? 'bg-white text-emerald-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-800'
+                  }`}
+                >
+                  ⚡ 高速（推奨）
+                </button>
+                <button
+                  type="button"
+                  disabled={analyzing}
+                  onClick={() => setParseMode('accurate')}
+                  className={`py-1.5 px-2 rounded-xl flex items-center justify-center transition disabled:opacity-60 ${
+                    parseMode === 'accurate'
+                      ? 'bg-white text-sky-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-800'
+                  }`}
+                >
+                  🎯 高精度（細かい表向け）
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* アップロードエリア */}
           <div
@@ -504,8 +573,71 @@ export default function ScheduleImageImporter({
             </div>
           )}
 
-          {/* 解析された予定一覧 */}
-          {parsedEvents.length > 0 && (
+          {/* STEP 3: 登録完了後の出発時間計算リスト */}
+          {registeredEvents.length > 0 && (
+            <div className="space-y-3">
+              <div className="bg-emerald-600 text-white text-xs font-black p-3.5 rounded-2xl shadow-md flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 shrink-0 text-emerald-200" />
+                  <span>🎉 {registeredEvents.length}件を登録しました！出発時間を調べる予定をタップしよう</span>
+                </div>
+              </div>
+
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+                {registeredEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="bg-white rounded-2xl p-3 border border-emerald-200 shadow-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-black bg-slate-900 text-white px-2 py-0.5 rounded-full">
+                          {ev.date}
+                        </span>
+                        <span className="text-[10px] font-black text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded-md">
+                          {ev.meetingTime}集合
+                        </span>
+                      </div>
+                      <div className="text-xs font-black text-slate-900 truncate mt-1">
+                        {ev.title}
+                      </div>
+                      {ev.venue && (
+                        <div className="text-[11px] font-bold text-slate-500 truncate">
+                          📍 {ev.venue}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyEvent(ev)}
+                      className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-[11px] px-3 py-2 rounded-xl shadow-sm shrink-0 transition"
+                    >
+                      🏠 出発時間を調べる →
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegisteredEvents([]);
+                    setParsedEvents([]);
+                    setCheckedEventIds(new Set());
+                    setSelectedEventId(null);
+                    setSaveSuccessMessage('');
+                  }}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 transition"
+                >
+                  別の画像を読み込む
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: 解析された予定一覧 */}
+          {registeredEvents.length === 0 && parsedEvents.length > 0 && (
             <div className="space-y-2.5">
               {/* 保存成功フィードバックメッセージ */}
               {saveSuccessMessage && (
@@ -514,7 +646,6 @@ export default function ScheduleImageImporter({
                     <CheckCircle className="w-4 h-4 shrink-0 text-emerald-200" />
                     <span>{saveSuccessMessage}</span>
                   </div>
-                  <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full">保存完了</span>
                 </div>
               )}
 
@@ -544,12 +675,13 @@ export default function ScheduleImageImporter({
                     className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 text-white font-black text-[11px] px-3 py-1.5 rounded-xl shadow-sm flex items-center gap-1 transition"
                   >
                     <CalendarCheck className="w-3.5 h-3.5" />
-                    <span>選択した{checkedCount}件をカレンダーに登録</span>
+                    <span>✅ 選んだ{checkedCount}件をカレンダーに登録する</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setParsedEvents([]);
+                      setRegisteredEvents([]);
                       setCheckedEventIds(new Set());
                       setSelectedEventId(null);
                     }}

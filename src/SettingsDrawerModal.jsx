@@ -70,10 +70,10 @@ export default function SettingsDrawerModal({
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-black text-slate-900">
-                  👦 こどもモード（かんたん表示）に切り替え
+                  ⚽ 選手モード（3ステップかんたん表示）
                 </div>
                 <div className="text-[11px] font-bold text-slate-600 truncate">
-                  家を出る時間・もちものチェックだけの安心画面
+                  画像アップ → 予定登録 → 出発時間確認のシンプル画面
                 </div>
               </div>
             </div>

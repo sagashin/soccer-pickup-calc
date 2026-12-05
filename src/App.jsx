@@ -1276,7 +1276,7 @@ export default function App() {
     return {
       upcomingScheduleCount: upcoming.length,
       nextUpcomingEvent: activeList[0] || null,
-      upcomingActiveEvents: activeList.slice(0, 6),
+      upcomingActiveEvents: activeList.slice(0, 8),
     };
   }, [scheduleRefreshKey, activeTab]);
 
@@ -1713,9 +1713,67 @@ export default function App() {
                 googleMapsUrl={isTrainMode ? googleMapsTransitNavUrl : googleMapsNavUrl}
                 loading={loading}
                 onExitKidsMode={() => handleToggleKidsMode(false)}
+                onOpenImageImporter={() => setIsScheduleImporterOpen(true)}
+                onShareLine={handleSendSingleDepartureToLine}
               />
             </Suspense>
           </ErrorBoundary>
+
+          {isScheduleImporterOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="schedule-importer-modal-title"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsScheduleImporterOpen(false);
+              }}
+              className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            >
+              <div className="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                      <Camera className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 id="schedule-importer-modal-title" className="text-sm font-black text-slate-900 leading-tight">
+                        予定表の画像から取り込み
+                      </h3>
+                      <p className="text-[10px] font-bold text-slate-500">
+                        LINEのスクショや写真をアップロード（複数枚OK）
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsScheduleImporterOpen(false)}
+                    aria-label="閉じる"
+                    className="w-8 h-8 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-700 font-bold transition"
+                    title="閉じる"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <ErrorBoundary compact>
+                  <Suspense fallback={<LazyTabFallback />}>
+                    <ScheduleImageImporter
+                      isOpen={true}
+                      hideHeader={true}
+                      onToggleOpen={() => setIsScheduleImporterOpen((p) => !p)}
+                      onApplySchedule={(payload) => {
+                        handleApplySchedule(payload);
+                        setIsScheduleImporterOpen(false);
+                      }}
+                      onSaveToSchedules={() => {
+                        handleSchedulesChanged();
+                      }}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -1757,9 +1815,9 @@ export default function App() {
                 type="button"
                 onClick={() => handleToggleKidsMode(true)}
                 className="px-2.5 py-1.5 rounded-xl bg-amber-400/95 hover:bg-amber-300 active:scale-95 text-slate-950 transition flex items-center gap-1 text-[11px] font-black shadow-sm"
-                title="こどもモード（かんたん表示）に切り替え"
+                title="選手モード（3ステップかんたん表示）"
               >
-                <span>👦 かんたん</span>
+                <span>⚽ 選手</span>
               </button>
               <button
                 type="button"
@@ -3390,7 +3448,6 @@ export default function App() {
                     }}
                     onSaveToSchedules={() => {
                       handleSchedulesChanged();
-                      setIsScheduleImporterOpen(false);
                     }}
                   />
                 </Suspense>

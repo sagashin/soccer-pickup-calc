@@ -176,7 +176,13 @@ export default function KidsModeView({
   const nearestStation = Array.isArray(nearbyStations) && nearbyStations.length > 0 ? nearbyStations[0] : null;
 
   return (
-    <div className="space-y-4 pb-8">
+    <div
+      style={{
+        paddingTop: 'max(env(safe-area-inset-top, 0px) + 16px, 20px)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)',
+      }}
+      className="px-4 space-y-4"
+    >
       {/* トップバー */}
       <div className="bg-slate-900 text-white rounded-3xl p-3.5 shadow-md border border-slate-800 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -527,6 +533,17 @@ export default function KidsModeView({
           })}
         </div>
       </section>
+
+      {/* 画面下部：片手でも押しやすい通常モード復帰ボタン */}
+      <div className="pt-2">
+        <button
+          type="button"
+          onClick={onExitKidsMode}
+          className="w-full py-3.5 px-4 rounded-2xl bg-slate-200 hover:bg-slate-300 active:scale-[0.99] text-slate-800 font-black text-sm border border-slate-300 shadow-xs transition"
+        >
+          通常モード（おとな用）へ戻る
+        </button>
+      </div>
     </div>
   );
 }

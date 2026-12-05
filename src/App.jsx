@@ -1786,7 +1786,7 @@ export default function App() {
         {/* スリムヘッダー (スマホのノッチ・カメラ・Dynamic Island・ステータスバーを確実に回避するセーフエリア対応) */}
         <header
           style={{
-            paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)',
+            paddingTop: 'max(env(safe-area-inset-top, 0px) + 16px, 20px)',
           }}
           className={`text-white px-4 pb-3.5 shadow-md sticky top-0 z-30 transition-colors duration-300 ${
             isTrainMode
@@ -1984,13 +1984,20 @@ export default function App() {
                     className="flex-1 bg-emerald-50 hover:bg-emerald-100 active:scale-[0.99] text-emerald-900 border border-emerald-200 font-black text-xs py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
                   >
                     <Camera className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>📷 画像から予定を追加</span>
+                    <span>📷 画像から予定追加</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleKidsMode(true)}
+                    className="bg-amber-400/95 hover:bg-amber-300 active:scale-95 text-slate-950 font-black text-xs py-2 px-3 rounded-xl shrink-0 shadow-xs transition"
+                  >
+                    ⚽ 選手モード
                   </button>
                   {nextUpcomingEvent && (
                     <button
                       type="button"
                       onClick={() => setActiveTab('schedule')}
-                      className="bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-extrabold text-xs py-2 px-3 rounded-xl shrink-0 transition"
+                      className="bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-extrabold text-xs py-2 px-2.5 rounded-xl shrink-0 transition"
                     >
                       全{upcomingScheduleCount}件
                     </button>

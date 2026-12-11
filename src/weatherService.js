@@ -20,7 +20,9 @@ export function parseWeatherCode(code) {
   if (code === 3) return { label: '曇り', Icon: Cloud, colorClass: 'text-slate-400' };
   if (code === 45 || code === 48) return { label: '霧', Icon: CloudFog, colorClass: 'text-slate-400' };
   if (code === 51 || code === 53 || code === 55) return { label: '小雨・霧雨', Icon: CloudDrizzle, colorClass: 'text-sky-500' };
+  if (code === 56 || code === 57) return { label: '着氷性霧雨', Icon: CloudDrizzle, colorClass: 'text-cyan-600' };
   if (code >= 61 && code <= 65) return { label: '雨', Icon: CloudRain, colorClass: 'text-blue-600' };
+  if (code === 66 || code === 67) return { label: '着氷性の雨', Icon: CloudRain, colorClass: 'text-cyan-700' };
   if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { label: '雪', Icon: CloudSnow, colorClass: 'text-sky-300' };
   if (code >= 80 && code <= 82) return { label: 'にわか雨', Icon: CloudRain, colorClass: 'text-blue-600' };
   if (code >= 95) return { label: '雷雨', Icon: CloudLightning, colorClass: 'text-amber-600' };
@@ -45,8 +47,10 @@ function extractDayWeather(daily, dateIso, venueLabel = '') {
   }
 
   const code = daily.weathercode[targetIdx];
-  const tempMax = Math.round(daily.temperature_2m_max[targetIdx]);
-  const tempMin = Math.round(daily.temperature_2m_min[targetIdx]);
+  const rawMax = daily.temperature_2m_max?.[targetIdx];
+  const rawMin = daily.temperature_2m_min?.[targetIdx];
+  const tempMax = typeof rawMax === 'number' && Number.isFinite(rawMax) ? Math.round(rawMax) : null;
+  const tempMin = typeof rawMin === 'number' && Number.isFinite(rawMin) ? Math.round(rawMin) : null;
   const precipProb = daily.precipitation_probability_max
     ? daily.precipitation_probability_max[targetIdx] ?? 0
     : 0;

@@ -1,19 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { Key, Sparkles, CheckCircle, AlertCircle, X, ExternalLink } from 'lucide-react';
+import { Sparkles, CheckCircle, AlertCircle, X, ExternalLink, Eye, EyeOff } from 'lucide-react';
 import {
   getSavedGoogleMapsApiKey,
   saveGoogleMapsApiKey,
   geocodeWithGoogleMaps,
+  resetGoogleMapsAuthError,
 } from './googleMapsClient';
 
 export default function GoogleMapsKeyModal({ isOpen, onClose, onKeySaved }) {
   const [apiKey, setApiKey] = useState('');
+  const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null); // { success: boolean, message: string }
 
   useEffect(() => {
     if (isOpen) {
       setApiKey(getSavedGoogleMapsApiKey());
+      setShowKey(false);
       setTestResult(null);
     }
   }, [isOpen]);
@@ -51,6 +54,7 @@ export default function GoogleMapsKeyModal({ isOpen, onClose, onKeySaved }) {
 
     setTesting(true);
     setTestResult(null);
+    resetGoogleMapsAuthError();
     try {
       // 「西武台第2グラウンド」を実際にGoogle Mapsでテスト検索！
       const res = await geocodeWithGoogleMaps('西武台第2グラウンド', apiKey.trim());
@@ -62,13 +66,14 @@ export default function GoogleMapsKeyModal({ isOpen, onClose, onKeySaved }) {
       } else {
         setTestResult({
           success: false,
-          message: '検索結果の取得に失敗しました。キーの権限（Places API / Geocoding API）をご確認ください。',
+          message:
+            '検索結果の取得に失敗しました。キーの権限（Places API / Geocoding API）、GeminiのAPIキーと間違えていないか、Wi-Fi接続やフィルタリング設定をご確認ください。',
         });
       }
     } catch (err) {
       setTestResult({
         success: false,
-        message: `接続テスト失敗: ${err.message || 'APIキーが無効か、Maps JavaScript API / Places API が有効化されていません。'}`,
+        message: `接続テスト失敗: ${err.message || 'APIキーが無効か、Maps JavaScript API / Places API が有効化されていません。'}（GeminiのAPIキーと間違えていないか／Wi-Fi接続やフィルタリング設定もご確認ください）`,
       });
     } finally {
       setTesting(false);
@@ -139,13 +144,20 @@ export default function GoogleMapsKeyModal({ isOpen, onClose, onKeySaved }) {
               </label>
               <div className="relative">
                 <input
-                  type="password"
+                  type={showKey ? 'text' : 'password'}
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   placeholder="AIzaSy..."
-                  className="w-full text-xs font-mono p-3 pr-9 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                  className="w-full text-xs font-mono p-3 pr-10 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
                 />
-                <Key className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((prev) => !prev)}
+                  aria-label={showKey ? 'APIキーを隠す' : 'APIキーを表示'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-lg transition"
+                >
+                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
               <p className="text-[10px] text-slate-500 mt-1">
                 ※「Maps JavaScript API」「Places API」「Geocoding API」が有効化されているキーをご使用ください。キーはお使いのブラウザ内（localStorage）にのみ安全に保存されます。

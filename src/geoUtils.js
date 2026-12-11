@@ -605,12 +605,23 @@ export async function geocodeAddress(address, options = {}) {
 
   const coordMatch = trimmed.match(/^(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)$/);
   if (coordMatch) {
-    return {
-      lat: parseFloat(coordMatch[1]),
-      lon: parseFloat(coordMatch[3]),
-      displayName: `${coordMatch[1]}, ${coordMatch[3]}`,
-      candidates: [],
-    };
+    const parsedLat = parseFloat(coordMatch[1]);
+    const parsedLon = parseFloat(coordMatch[3]);
+    if (
+      Number.isFinite(parsedLat) &&
+      Number.isFinite(parsedLon) &&
+      parsedLat >= -90 &&
+      parsedLat <= 90 &&
+      parsedLon >= -180 &&
+      parsedLon <= 180
+    ) {
+      return {
+        lat: parsedLat,
+        lon: parsedLon,
+        displayName: `${coordMatch[1]}, ${coordMatch[3]}`,
+        candidates: [],
+      };
+    }
   }
 
   // カッコや補足のクレンジング（多段サフィックスにも対応）
@@ -961,9 +972,10 @@ export function calculateFastEstimateDeparture(event, originAddress) {
     );
     // 道路迂回係数 1.35
     const roadDistKm = directDistKm * 1.35;
-    // 平均移動速度（近距離は市街地26km/h、遠距離はバイパス・高速混在36km/h）
-    const avgSpeed = roadDistKm > 25 ? 36 : 26;
-    const rawDrivingMin = Math.round((roadDistKm / avgSpeed) * 60);
+    // 区分速度モデル（25kmまでは市街地26km/h、25km超過分はバイパス・高速38km/hで単調増加）
+    const rawDrivingMin = Math.round(
+      (Math.min(roadDistKm, 25) / 26 + Math.max(0, roadDistKm - 25) / 38) * 60
+    );
     const bufferMin = 15; // 駐車・集合前ゆとり15分
     travelDurationMin = rawDrivingMin + bufferMin;
     isDistanceEstimated = true;

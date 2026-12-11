@@ -13,8 +13,12 @@ import {
   Camera,
   Share2,
   Calendar,
+  Plus,
+  X,
 } from 'lucide-react';
 import { safeGetItem, safeSetItem } from './utils/storage';
+
+const CUSTOM_ITEMS_STORAGE_KEY = 'soccer_pickup_kids_custom_items_v1';
 
 const PLAYER_CHECKLIST_ITEMS = [
   { id: 'uniform', emoji: '👕', label: 'ユニフォーム' },
@@ -116,18 +120,55 @@ export default function KidsModeView({
   nearbyStations = [],
   googleMapsUrl,
   loading,
+  destCoords = null,
   onExitKidsMode,
   onOpenImageImporter,
   onShareLine,
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [weather, setWeather] = useState(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 60000);
     return () => clearInterval(timer);
   }, []);
 
+  // 会場の天気を遅延取得（destCoords と travelDate があるときのみ）
+  useEffect(() => {
+    if (typeof destCoords?.lat !== 'number' || typeof destCoords?.lon !== 'number' || !travelDate) {
+      setWeather(null);
+      return;
+    }
+    let cancelled = false;
+    import('./weatherService.js')
+      .then((mod) =>
+        mod.fetchWeatherByCoords(destCoords.lat, destCoords.lon, travelDate, destination || '')
+      )
+      .then((res) => {
+        if (!cancelled) {
+          setWeather(res && !res.unavailable ? res : null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setWeather(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [destCoords?.lat, destCoords?.lon, travelDate, destination]);
+
   const storageKey = `soccer_pickup_kids_checklist_v1_${activeEvent?.id || travelDate || 'default'}`;
+
+  const [customItems, setCustomItems] = useState(() => {
+    try {
+      const raw = safeGetItem(CUSTOM_ITEMS_STORAGE_KEY, null);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [newCustomLabel, setNewCustomLabel] = useState('');
 
   const [checkedIds, setCheckedIds] = useState(() => {
     try {
@@ -147,6 +188,14 @@ export default function KidsModeView({
     }
   }, [storageKey]);
 
+  const allChecklistItems = useMemo(
+    () => [
+      ...PLAYER_CHECKLIST_ITEMS,
+      ...customItems.map((c) => ({ id: c.id, emoji: '📌', label: c.label, isCustom: true })),
+    ],
+    [customItems]
+  );
+
   const toggleChecklistItem = (id) => {
     setCheckedIds((prev) => {
       const next = new Set(prev);
@@ -157,13 +206,47 @@ export default function KidsModeView({
     });
   };
 
+  const handleAddCustomItem = (e) => {
+    e.preventDefault();
+    const label = newCustomLabel.trim();
+    if (!label) return;
+    const item = { id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, label };
+    setCustomItems((prev) => {
+      const next = [...prev, item];
+      safeSetItem(CUSTOM_ITEMS_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+    setNewCustomLabel('');
+  };
+
+  const handleDeleteCustomItem = (id, e) => {
+    e.stopPropagation();
+    setCustomItems((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      safeSetItem(CUSTOM_ITEMS_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+    setCheckedIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      safeSetItem(storageKey, JSON.stringify(Array.from(next)));
+      return next;
+    });
+  };
+
   const handleResetChecklist = () => {
     setCheckedIds(new Set());
     safeSetItem(storageKey, JSON.stringify([]));
   };
 
-  const checkedCount = PLAYER_CHECKLIST_ITEMS.filter((item) => checkedIds.has(item.id)).length;
-  const allChecked = checkedCount === PLAYER_CHECKLIST_ITEMS.length;
+  const checkedCount = allChecklistItems.filter((item) => checkedIds.has(item.id)).length;
+  const allChecked = allChecklistItems.length > 0 && checkedCount === allChecklistItems.length;
+
+  const isRainyForecast =
+    Boolean(weather) &&
+    (weather.precipProb >= 40 ||
+      [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(weather.code));
 
   const countdown = useMemo(
     () => getCountdownInfo(travelDate || getLocalTodayIso(), departureInfo, nowMs),
@@ -443,6 +526,35 @@ export default function KidsModeView({
           </div>
         )}
 
+        {/* 会場の天気ミニバッジ */}
+        {weather && (
+          <div className="bg-white/10 border border-white/15 rounded-2xl px-3.5 py-2.5 space-y-1">
+            <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {weather.Icon && <weather.Icon className="w-4 h-4 text-amber-300 shrink-0" />}
+                <span className="truncate">会場の天気: {weather.label}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 text-[11px] font-black">
+                {weather.tempMax != null && weather.tempMin != null && (
+                  <span>
+                    <span className="text-rose-300">{weather.tempMax}℃</span>
+                    <span className="text-white/40 mx-0.5">/</span>
+                    <span className="text-sky-300">{weather.tempMin}℃</span>
+                  </span>
+                )}
+                <span className="bg-sky-500/30 text-sky-100 px-1.5 py-0.5 rounded-md">
+                  ☔ {weather.precipProb ?? 0}%
+                </span>
+              </div>
+            </div>
+            {isRainyForecast && (
+              <div className="text-[11px] font-black text-amber-200">
+                ☔ 雨予報！着替え・タオルを多めに
+              </div>
+            )}
+          </div>
+        )}
+
         {/* 主役ボタン2つ */}
         <div className="space-y-2 pt-1">
           {googleMapsUrl && (
@@ -474,7 +586,7 @@ export default function KidsModeView({
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
             <span>🎒</span>
-            <span>持ち物チェック（{checkedCount}/{PLAYER_CHECKLIST_ITEMS.length}）</span>
+            <span>持ち物チェック（{checkedCount}/{allChecklistItems.length}）</span>
           </h2>
           {checkedCount > 0 && (
             <button
@@ -499,39 +611,72 @@ export default function KidsModeView({
         )}
 
         <div className="grid grid-cols-1 gap-2">
-          {PLAYER_CHECKLIST_ITEMS.map((item) => {
+          {allChecklistItems.map((item) => {
             const isChecked = checkedIds.has(item.id);
             return (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                onClick={() => toggleChecklistItem(item.id)}
-                aria-pressed={isChecked}
-                className={`w-full p-3 rounded-2xl border-2 flex items-center gap-3 text-left transition active:scale-[0.99] ${
+                className={`w-full rounded-2xl border-2 flex items-center transition ${
                   isChecked
                     ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
                     : 'bg-slate-50 border-slate-200 text-slate-900 hover:bg-white'
                 }`}
               >
-                {isChecked ? (
-                  <CheckSquare className="w-5 h-5 text-emerald-600 shrink-0" />
-                ) : (
-                  <Square className="w-5 h-5 text-slate-400 shrink-0" />
-                )}
-                <span className="text-lg leading-none shrink-0" aria-hidden="true">
-                  {item.emoji}
-                </span>
-                <span
-                  className={`text-sm font-black flex-1 ${
-                    isChecked ? 'line-through text-emerald-700/70' : 'text-slate-900'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => toggleChecklistItem(item.id)}
+                  aria-pressed={isChecked}
+                  className="flex-1 p-3 flex items-center gap-3 text-left min-w-0 active:scale-[0.99]"
                 >
-                  {item.label}
-                </span>
-              </button>
+                  {isChecked ? (
+                    <CheckSquare className="w-5 h-5 text-emerald-600 shrink-0" />
+                  ) : (
+                    <Square className="w-5 h-5 text-slate-400 shrink-0" />
+                  )}
+                  <span className="text-lg leading-none shrink-0" aria-hidden="true">
+                    {item.emoji}
+                  </span>
+                  <span
+                    className={`text-sm font-black flex-1 truncate ${
+                      isChecked ? 'line-through text-emerald-700/70' : 'text-slate-900'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                </button>
+                {item.isCustom && (
+                  <button
+                    type="button"
+                    onClick={(e) => handleDeleteCustomItem(item.id, e)}
+                    aria-label={`${item.label}を削除`}
+                    className="p-3 text-slate-400 hover:text-rose-600 shrink-0 transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             );
           })}
         </div>
+
+        {/* カスタム持ち物追加フォーム */}
+        <form onSubmit={handleAddCustomItem} className="flex items-center gap-2 pt-1">
+          <input
+            type="text"
+            value={newCustomLabel}
+            onChange={(e) => setNewCustomLabel(e.target.value)}
+            placeholder="持ち物を追加（例: 補食・青ユニ・氷嚢）"
+            className="flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+          <button
+            type="submit"
+            disabled={!newCustomLabel.trim()}
+            className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 text-white font-black text-xs px-3.5 py-2 rounded-xl shadow-xs flex items-center gap-1 shrink-0 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>追加</span>
+          </button>
+        </form>
       </section>
 
       {/* 画面下部：片手でも押しやすい通常モード復帰ボタン */}

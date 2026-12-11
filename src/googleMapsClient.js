@@ -10,6 +10,15 @@ export const GOOGLE_MAPS_API_KEY_STORAGE = 'soccer_pickup_gmaps_api_key_v1';
 
 let scriptLoadingPromise = null;
 let hasAuthError = false;
+let loadedApiKey = '';
+
+/**
+ * Google Maps API認証エラー状態を手動リセット
+ */
+export function resetGoogleMapsAuthError() {
+  hasAuthError = false;
+  scriptLoadingPromise = null;
+}
 
 // Google Maps 認証失敗イベントのグローバル検知
 if (typeof window !== 'undefined') {
@@ -58,7 +67,7 @@ export function saveGoogleMapsApiKey(key) {
 }
 
 /**
- * Google Maps JavaScript API スクリプトを動的にロード (3.5秒タイムアウト付き)
+ * Google Maps JavaScript API スクリプトを動的にロード (10秒タイムアウト付き)
  */
 export function loadGoogleMapsScript(apiKey) {
   const key = apiKey || getSavedGoogleMapsApiKey();
@@ -66,11 +75,16 @@ export function loadGoogleMapsScript(apiKey) {
     return Promise.reject(new Error('Google Maps APIキーが設定されていません。'));
   }
 
+  if (loadedApiKey && loadedApiKey !== key) {
+    hasAuthError = false;
+    scriptLoadingPromise = null;
+  }
+
   if (hasAuthError) {
     return Promise.reject(new Error('Google Maps APIキーの認証に失敗しました（未有効化または請求先未設定）。'));
   }
 
-  if (window.google && window.google.maps && window.google.maps.places) {
+  if (window.google && window.google.maps && window.google.maps.places && loadedApiKey === key) {
     return Promise.resolve(window.google.maps);
   }
 
@@ -78,12 +92,14 @@ export function loadGoogleMapsScript(apiKey) {
     return scriptLoadingPromise;
   }
 
+  loadedApiKey = key;
+
   scriptLoadingPromise = new Promise((resolve, reject) => {
-    // 3.5秒でロードできなければタイムアウトして標準地図にフォールバック
+    // 10秒でロードできなければタイムアウトして標準地図にフォールバック
     const timer = setTimeout(() => {
       scriptLoadingPromise = null;
       reject(new Error('Google Maps SDKの読み込みがタイムアウトしました。標準地図で検索します。'));
-    }, 3500);
+    }, 10000);
 
     // 既存スクリプトタグがあれば削除してリロード（キー変更時対応）
     const existing = document.getElementById('google-maps-sdk-script');

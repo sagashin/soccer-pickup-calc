@@ -1712,6 +1712,11 @@ export default function App() {
                 nearbyStations={nearbyStations}
                 googleMapsUrl={isTrainMode ? googleMapsTransitNavUrl : googleMapsNavUrl}
                 loading={loading}
+                destCoords={
+                  routeResult?.destGeo?.lat != null && routeResult?.destGeo?.lon != null
+                    ? { lat: routeResult.destGeo.lat, lon: routeResult.destGeo.lon }
+                    : routeResult?.destCoords || null
+                }
                 onExitKidsMode={() => handleToggleKidsMode(false)}
                 onOpenImageImporter={() => setIsScheduleImporterOpen(true)}
                 onShareLine={handleSendSingleDepartureToLine}
